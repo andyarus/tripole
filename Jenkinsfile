@@ -8,7 +8,7 @@ pipeline {
         booleanParam(name: 'FULL', defaultValue: false,
                      description: 'AArch64 по файлам, ASan с UBSan, отдельный TSan')
         booleanParam(name: 'BUILD_VIEWER', defaultValue: false,
-                     description: 'Добавить Qt 6.5+ к нативной сборке Release')
+                     description: 'Добавить Qt 6.4+ к нативной сборке Release')
         booleanParam(name: 'LOAD', defaultValue: false,
                      description: 'Проверить 6000 архивных записей за 10 минут')
     }

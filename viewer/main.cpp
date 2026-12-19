@@ -1,11 +1,14 @@
+#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJSValue>
 #include <QMap>
 #include <QQmlApplicationEngine>
+#include <QQmlError>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
@@ -65,8 +68,9 @@ public:
                     current.insert(key, *old);
                 } else {
                     // Parse in the engine so null and array values reach QML intact.
-                    if (!raw.isValidUtf8()) continue;
-                    auto object = parse_.call({QJSValue(QString::fromUtf8(raw))});
+                    const auto text = QString::fromUtf8(raw);
+                    if (text.toUtf8() != raw) continue;
+                    auto object = parse_.call({QJSValue(text)});
                     if (object.isError() || !object.isObject() || object.isArray()) continue;
                     object.setProperty("key", key);
                     current.insert(key, Item{raw, object});
@@ -92,6 +96,31 @@ public:
         return true;
     }
 
+    // Run on a fresh archive created by scripts/demo.py --seed. Drive the
+    // same QML methods as the journal and compare buttons.
+    bool checkSamples() {
+        const auto records = window_.property("records");
+        if (!records.isArray() || records.property("length").toInt() != 8) return false;
+        for (int i = 0; i < 8; ++i) {
+            auto select = window_.property("selectIndex");
+            if (!select.isCallable() || select.callWithInstance(window_, {QJSValue(i)}).isError())
+                return false;
+            if (window_.property("selectedId").toInt() != i + 1 ||
+                window_.property("valid").toBool() != (i != 3) ||
+                window_.property("hasAll").toBool() != (i != 2 && i != 3 && i != 5))
+                return false;
+            const int delta = window_.property("cursorDelta").toInt();
+            if ((i == 0 && delta != 2340) || (i == 1 && delta != 7340) ||
+                (i == 4 && delta != 0))
+                return false;
+        }
+        window_.property("selectIndex").callWithInstance(window_, {QJSValue(1)});
+        auto compare = window_.property("compare");
+        return compare.isCallable() && !compare.callWithInstance(window_).isError() &&
+               window_.property("reference").property("session_id").toInt() == 1 &&
+               window_.property("cursorDelta").toInt() == 5000;
+    }
+
 private:
     QQmlApplicationEngine& engine_;
     QDir root_;
@@ -102,17 +131,43 @@ private:
     bool initialized_ = false;
 };
 
+bool captureComparison(QQuickWindow* window, const QString& destination) {
+    const QImage shot = window->grabWindow();
+    if (shot.isNull() || !shot.save(destination, "PNG")) return false;
+    // All three channel traces must be visible inside the chart. A non-null
+    // image alone would also accept a blank canvas or an empty window.
+    int green = 0, blue = 0, orange = 0;
+    for (int y = shot.height() * 38 / 100; y < shot.height() * 65 / 100; ++y) {
+        for (int x = shot.width() / 3; x < shot.width() * 9 / 10; ++x) {
+            const QRgb rgb = shot.pixel(x, y) & 0xffffff;
+            green += rgb == 0x58e3bf;
+            blue += rgb == 0x79b7ff;
+            orange += rgb == 0xffbb71;
+        }
+    }
+    qInfo("Rendered %dx%d, A/B/C trace pixels: %d/%d/%d", shot.width(), shot.height(),
+          green, blue, orange);
+    return green > 100 && blue > 100 && orange > 100;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
+    const QCommandLineOption smoke("smoke-test", "Проверить G01–G08 и сохранить сравнение", "png");
+    parser.addOption(smoke);
     parser.addPositionalArgument("archive", "Корневой каталог архива измерений");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) parser.showHelp(1);
 
+    bool qmlWarning = false;
     QQmlApplicationEngine engine;
+    if (parser.isSet(smoke)) {
+        QObject::connect(&engine, &QQmlEngine::warnings, &app,
+                         [&](const QList<QQmlError>&) { qmlWarning = true; });
+    }
     engine.load(QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + "/Main.qml"));
     const auto objects = engine.rootObjects();
     if (objects.isEmpty()) return 1;
@@ -121,11 +176,23 @@ int main(int argc, char** argv) {
 
     Feed feed(engine, window, parser.positionalArguments().first());
     if (!feed.refresh()) return 1;
+    window->show();
+    if (parser.isSet(smoke)) {
+        if (!feed.checkSamples()) {
+            qCritical("Expected a fresh G01-G08 archive and a 5000 us comparison");
+            return 1;
+        }
+        QTimer::singleShot(350, &app, [&] {
+            const bool rendered = captureComparison(window, parser.value(smoke));
+            if (!rendered || qmlWarning) qCritical("Native viewer smoke test failed");
+            app.exit(rendered && !qmlWarning ? 0 : 1);
+        });
+        return app.exec();
+    }
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &app, [&] {
         if (!feed.refresh()) app.exit(1);
     });
     timer.start(600);
-    window->show();
     return app.exec();
 }

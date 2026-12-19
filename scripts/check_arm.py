@@ -65,6 +65,32 @@ def qiling_run(binary, vector):
         return vm.os.exit_code, stdout.getvalue()
 
 
+def opening_expected(name, answer):
+    # Independent reference values in microseconds for the two opening records.
+    if name == "O01":
+        session, c, bounce = 9, 33600, 0
+        edges = [[31200, "A", 0], [32100, "B", 0], [33600, "C", 0]]
+    else:
+        session, c, bounce = 10, 37600, 700
+        edges = [[31200, "A", 0], [32100, "B", 0], [37600, "C", 0],
+                 [37950, "C", 1], [38300, "C", 0]]
+    if (answer.get("operation") != "open" or answer["session_id"] != session
+            or answer["window_us"] != 80000 or answer["transfer"] != "complete"
+            or answer["edges"] != edges):
+        raise ValueError(f"{name}: opening metadata or transitions differ")
+    return {
+        "observation": "complete",
+        "poles": {
+            "A": {"status": "open", "first_us": 31200, "bounce_us": 0},
+            "B": {"status": "open", "first_us": 32100, "bounce_us": 0},
+            "C": {"status": "open", "first_us": c, "bounce_us": bounce},
+        },
+        "pairs_us": {"AB": 900, "BC": c - 32100, "AC": c - 31200},
+        "spread_us": c - 31200,
+        "own_us": c,
+    }
+
+
 def check(name, native, arm, cases):
     if native != arm:
         raise ValueError(f"{name}: x86-64 and AArch64 differ: {native!r} vs {arm!r}")
@@ -74,7 +100,12 @@ def check(name, native, arm, cases):
     error = answer["error"]["code"] if answer["error"] else None
     if code != expected_code or error != ERRORS.get(name):
         raise ValueError(f"{name}: unexpected exit status or error: {code}, {error}")
-    expected = cases.get(name, {}).get("expected")
+    if name.startswith("O"):
+        expected = opening_expected(name, answer)
+    else:
+        if "operation" in answer:
+            raise ValueError(f"{name}: unexpected operation in TRP1 output")
+        expected = cases.get(name, {}).get("expected")
     # JSON comparison must distinguish zero, false and null.
     if json.dumps(answer["result"], sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"{name}: result differs from control values")
@@ -110,7 +141,10 @@ def main():
     names = [f"G{i:02}" for i in range(1, 9)]
     if sorted(cases) != names:
         raise ValueError("Expected G01 through G08")
-    for name in names + [f"E{i:02}" for i in range(1, 5)]:
+    # Preserve the original twelve rows for older report readers.
+    names.extend(f"E{i:02}" for i in range(1, 5))
+    names.extend(("O01", "O02"))
+    for name in names:
         vector = ROOT / "vectors" / f"{name}.trp"
         host_result = run([native, "replay", vector])
         arm_result = (qiling_run(arm, vector) if args.emulator == "qiling" else
@@ -120,7 +154,7 @@ def main():
         print(f"{name}  exit={row['exit']}  {row['error'] or 'OK'}  identical")
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print("12/12 identical CLI outputs and exit codes")
+    print(f"{len(names)}/{len(names)} identical CLI outputs and exit codes")
 
 
 if __name__ == "__main__":

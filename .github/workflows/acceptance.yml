@@ -31,14 +31,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends libboost-dev qemu-user \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
             qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-window \
-            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript fonts-dejavu-core
+            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript fonts-dejavu-core python3-venv poppler-utils
       - name: Release and tests
         run: TRIPOLE_VIEWER=ON sh scripts/ci.sh release
       - name: Native viewer with a real TCP archive
         run: |
-          python3 scripts/demo.py --bin build-ci-native/release/tripole --seed captures
-          timeout 30s build-ci-native/release/viewer/tripole-viewer --smoke-test native.png captures
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet PySide6-Essentials==6.8.3
+          export PATH="$PWD/.venv/bin:$PATH"
+          cli=build-ci-native/release/tripole
+          python3 scripts/demo.py --bin "$cli" --seed captures --with-opening
+          timeout 45s build-ci-native/release/viewer/tripole-viewer --smoke-test native.png --check-pdf captures
           test -s native.png
+          pdftotext protocols/tripole-010.pdf - | grep -F '6,400'
+          python3 scripts/demo.py --bin "$cli" --test
+          python3 tests/protocol_test.py "$cli"
+          python3 tests/journal_test.py "$cli"
+          tar -C build-ci-native/release -czf viewer-linux-x86_64.tar.gz viewer/tripole-viewer viewer/Main.qml viewer/Scope.qml viewer/Analog.qml viewer/protocol.py
       - name: AArch64 with QEMU
         if: ${{ !cancelled() && hashFiles('build-ci-native/release/tripole') != '' }}
         run: sh scripts/ci.sh arm
@@ -53,6 +62,8 @@ jobs:
             build-ci-native/release/junit.xml
             build-ci-native/arm/arm.json
             native.png
+            protocols/tripole-010.pdf
+            viewer-linux-x86_64.tar.gz
 
   clang:
     name: Clang · Linux

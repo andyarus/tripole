@@ -94,7 +94,7 @@ Item {
                 if (!rec?.edges) return
                 let color=ghost ? "#8497B1" : scope.inks[row], y=t+row*step
                 let down=y+step*0.76, up=y+step*0.28
-                let current=down, end=scope.px(rec.window_us)
+                let current=rec.operation==="open"?up:down, end=scope.px(rec.window_us)
                 if (end<l) return
                 let dots=[]
                 g.save()

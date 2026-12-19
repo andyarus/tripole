@@ -1,11 +1,12 @@
 """Открывает тот же Main.qml, что и нативный просмотрщик Qt 6."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QTimer, QUrl, QObject, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
@@ -42,10 +43,42 @@ def _reports(root):
                 continue
 
 
+class ProtocolExporter(QObject):
+    finished = Signal(str)
+
+    @Slot(str, int, int)
+    def save(self, payload, spread, bounce):
+        if __package__:
+            from .protocol import export_pdf
+        else:
+            from protocol import export_pdf
+        try:
+            record = json.loads(payload)
+            folder = Path("protocols")
+            folder.mkdir(exist_ok=True)
+            stem = f"tripole-{record['session_id']:03d}"
+            for n in range(1, 10001):
+                path = folder / (stem + ("" if n == 1 else f"-{n}") + ".pdf")
+                if path.exists():
+                    continue
+                try:
+                    export_pdf(record, path, {"spread_us": spread, "bounce_us": bounce})
+                except FileExistsError:
+                    continue
+                self.finished.emit(f"Сохранён {path}")
+                return
+            raise OSError("Too many reports")
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
+            print(f"PDF: {error}", file=sys.stderr)
+            self.finished.emit("Ошибка PDF. Проверьте исходную запись и права на запись.")
+
+
 class Viewer:
     def __init__(self, root):
         self.root = Path(root).absolute()
         self.engine = QQmlApplicationEngine()
+        self.exporter = ProtocolExporter(self.engine)
+        self.engine.rootContext().setContextProperty("protocolExporter", self.exporter)
         self.engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("Main.qml").resolve())))
         windows = self.engine.rootObjects()
         if not windows or not isinstance(windows[0], QQuickWindow):

@@ -29,11 +29,18 @@ typedef enum {
     TRP_ARGUMENT
 } trp_status;
 
+typedef enum {
+    TRP_UNKNOWN,
+    TRP_CLOSE,
+    TRP_OPEN
+} trp_operation;
+
 typedef struct {
     uint32_t session_id;
     uint32_t window_us;
     uint32_t count;
     size_t frame_size;
+    trp_operation operation;
 } trp_header;
 
 typedef struct {
@@ -42,8 +49,8 @@ typedef struct {
     uint8_t state;
 } trp_edge;
 
-/* Все функции принимают невыровненные байты. Заголовок заполняется только
- * после проверки полей. До этого frame_size равен нулю. */
+/* Все функции принимают невыровненные байты. Первые четыре байта
+ * определяют операцию. До проверки всех полей frame_size равен нулю. */
 trp_status trp_parse_header(const uint8_t *bytes, size_t size, trp_header *out);
 
 /* Проверка ровно одного кадра. При обрыве тела или ошибке CRC остаётся

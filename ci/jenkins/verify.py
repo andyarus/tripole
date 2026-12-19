@@ -49,9 +49,10 @@ def main():
         if number == 3:
             require(not cases and "No tests were found" in log, "unexpected no-tests result")
         else:
-            require(len(cases) == 7 and all(c.find("skipped") is None for c in cases),
-                    f"{case} did not run all 7 tests")
-            require(failed == (["examples", "network", "replay"] if number == 2 else []),
+            require(len(cases) == 10 and all(c.find("skipped") is None for c in cases),
+                    f"{case} did not run all 10 tests")
+            # The opening suite also checks backward compatibility with G01.
+            require(failed == (["examples", "network", "opening", "replay"] if number == 2 else []),
                     f"{case} failures {failed}")
         summary["builds"].append(dict(number=number, case=case, result=expected,
                                       exit_code=rc, tests=len(cases), failed=failed,

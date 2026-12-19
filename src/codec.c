@@ -25,8 +25,12 @@ trp_status trp_parse_header(const uint8_t *bytes, size_t size, trp_header *out)
     if (!out) return TRP_ARGUMENT;
     *out = (trp_header){0};
     if (!bytes && size != 0) return TRP_ARGUMENT;
+    if (size >= 4) {
+        if (memcmp(bytes, "TRP1", 4) == 0) out->operation = TRP_CLOSE;
+        else if (memcmp(bytes, "TRO1", 4) == 0) out->operation = TRP_OPEN;
+    }
     if (size < TRP_HEADER_SIZE) return TRP_TRUNCATED;
-    if (memcmp(bytes, "TRP1", 4) != 0) return TRP_VERSION;
+    if (out->operation == TRP_UNKNOWN) return TRP_VERSION;
 
     const uint32_t session_id = read_be32(bytes + 4);
     const uint32_t window_us = read_be32(bytes + 8);
@@ -37,7 +41,10 @@ trp_status trp_parse_header(const uint8_t *bytes, size_t size, trp_header *out)
     if (count > TRP_MAX_EDGES) return TRP_LIMIT;
     if (payload != count * TRP_EDGE_SIZE) return TRP_LENGTH;
 
-    *out = (trp_header){session_id, window_us, count, TRP_HEADER_SIZE + payload};
+    out->session_id = session_id;
+    out->window_us = window_us;
+    out->count = count;
+    out->frame_size = TRP_HEADER_SIZE + payload;
     return TRP_OK;
 }
 

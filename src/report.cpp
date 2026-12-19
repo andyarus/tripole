@@ -9,23 +9,23 @@
 namespace tripole {
 namespace {
 
-// Ноль — допустимое время замыкания. Признак наличия хранится отдельно.
+// Для обеих операций полюс изначально вне целевого состояния.
+// Нулевая метка допустима. В отчёте сохраняются исходные уровни сигнала.
 struct Pole {
     bool seen = false;
-    bool closed = false;
+    bool reached = false;
     std::uint32_t first = 0;
-    std::uint32_t last_close = 0;
     std::uint32_t last_event = 0;
 
-    bool apply(const trp_edge& edge)
+    bool apply(const trp_edge& edge, trp_operation operation)
     {
-        if (edge.state > 1 || edge.state == closed ||
+        const bool at_target = edge.state == (operation == TRP_OPEN ? 0 : 1);
+        if (edge.state > 1 || at_target == reached ||
             (seen && edge.time_us <= last_event)) return false;
         if (!seen) first = edge.time_us;
         seen = true;
-        closed = edge.state != 0;
+        reached = at_target;
         last_event = edge.time_us;
-        if (closed) last_close = last_event;
         return true;
     }
 };
@@ -37,24 +37,24 @@ std::uint32_t distance_us(std::uint32_t a, std::uint32_t b)
     return a > b ? a - b : b - a;
 }
 
-void write_result(std::ostream& out, const Poles& poles)
+void write_result(std::ostream& out, const Poles& poles, trp_operation operation)
 {
     const char* observation = "complete";
     bool complete = true;
     for (const Pole& pole : poles) {
-        if (pole.closed) continue;
+        if (pole.reached) continue;
         complete = false;
         observation = pole.seen ? "unstable" : "not_observed";
-        if (pole.seen) break; // Повторное размыкание важнее отсутствия фронта.
+        if (pole.seen) break; // Возврат в исходное состояние важнее отсутствия фронта.
     }
     out << "{\"observation\":\"" << observation << "\",\"poles\":{";
     for (std::size_t i = 0; i < poles.size(); ++i) {
         const Pole& pole = poles[i];
         if (i) out << ',';
         out << '"' << "ABC"[i] << "\":{\"status\":\"";
-        if (pole.closed) {
-            out << "closed\",\"first_us\":" << pole.first
-                << ",\"bounce_us\":" << (pole.last_close - pole.first);
+        if (pole.reached) {
+            out << (operation == TRP_OPEN ? "open" : "closed") << "\",\"first_us\":" << pole.first
+                << ",\"bounce_us\":" << (pole.last_event - pole.first);
         } else {
             out << (pole.seen ? "unstable" : "not_observed")
                 << "\",\"first_us\":null,\"bounce_us\":null";
@@ -87,6 +87,7 @@ void write_header(std::ostream& out, const trp_header& header)
     } else {
         out << "null,\"window_us\":null";
     }
+    if (header.operation == TRP_OPEN) out << ",\"operation\":\"open\"";
 }
 
 Report failure(const trp_header& header, std::size_t received, int exit_code,
@@ -143,7 +144,7 @@ Report analyze(const Bytes& frame, bool timed_out)
         trp_edge e{};
         if (trp_edge_at(frame.data(), frame.size(), i, &e) != TRP_OK ||
             e.channel >= poles.size() || e.time_us > header.window_us ||
-            e.time_us < previous || !poles[e.channel].apply(e)) {
+            e.time_us < previous || !poles[e.channel].apply(e, header.operation)) {
             return failure(header, frame.size(), 3, "BAD_TRANSITION", "model");
         }
         previous = e.time_us;
@@ -152,7 +153,7 @@ Report analyze(const Bytes& frame, bool timed_out)
             << static_cast<unsigned>(e.state) << ']';
     }
     out << "],\"result\":";
-    write_result(out, poles);
+    write_result(out, poles, header.operation);
     out << ",\"error\":null}";
     return {0, out.str()};
 }

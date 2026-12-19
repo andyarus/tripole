@@ -6,15 +6,125 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QJSValue>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
+#include <QProcess>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQmlError>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
+#include <filesystem>
+#include <memory>
 #include <utility>
+
+class ProtocolExporter final : public QObject {
+    Q_OBJECT
+
+public:
+    ProtocolExporter() {
+        timer_.setSingleShot(true);
+        connect(&timer_, &QTimer::timeout, this, [this] { process_.kill(); });
+        connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                complete("Для экспорта нужны python3 и PySide6");
+        });
+        connect(&process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            const auto errors = process_.readAllStandardError();
+            if (!timer_.isActive()) {
+                complete("Время ожидания PDF истекло");
+            } else if (status != QProcess::NormalExit || code != 0) {
+                complete(errors.contains("PySide6") ? "Проверьте установку PySide6 для python3"
+                                                     : "Ошибка PDF. Проверьте данные и пороги");
+            } else {
+                complete(publish());
+            }
+        });
+    }
+
+    ~ProtocolExporter() override {
+        // The application may close while Python still owns the temporary files.
+        disconnect(&process_, nullptr, this, nullptr);
+        if (process_.state() != QProcess::NotRunning) process_.kill();
+    }
+
+    Q_INVOKABLE void save(const QString& json, int spread, int bounce) {
+        if (work_) {
+            emit finished("Протокол уже формируется");
+            return;
+        }
+        const auto data = json.toUtf8();
+        const auto id = QJsonDocument::fromJson(data).object().value("session_id").toInteger(-1);
+        if (id < 1 || id > 0xffffffffLL) {
+            emit finished("Некорректный номер измерения");
+            return;
+        }
+        const auto script = QCoreApplication::applicationDirPath() + "/protocol.py";
+        if (!QFileInfo(script).isFile()) {
+            emit finished("Рядом с приложением нет protocol.py");
+            return;
+        }
+        if (!QDir::current().mkpath("protocols")) {
+            emit finished("Не удалось создать каталог protocols");
+            return;
+        }
+        stem_ = QStringLiteral("protocols/tripole-%1").arg(id, 3, 10, QLatin1Char('0'));
+        work_ = std::make_unique<QTemporaryDir>(QDir::current().filePath("protocols/.tripole-XXXXXX"));
+        if (!work_->isValid()) {
+            complete("Нет доступа к каталогу protocols");
+            return;
+        }
+        QFile input(work_->filePath("input.json"));
+        const bool written = input.open(QIODevice::WriteOnly) &&
+                             input.write(data) == data.size() && input.flush();
+        input.close();
+        if (!written) {
+            complete("Не удалось записать данные протокола");
+            return;
+        }
+        timer_.start(30000);
+        process_.start("python3", {script, input.fileName(), work_->filePath("output.pdf"),
+                                   "--spread-us", QString::number(spread),
+                                   "--bounce-us", QString::number(bounce)});
+    }
+
+signals:
+    void finished(QString message);
+
+private:
+    QString publish() const {
+        QFile pdf(work_->filePath("output.pdf"));
+        if (!pdf.open(QIODevice::ReadOnly) || pdf.read(5) != "%PDF-")
+            return "Неполный файл PDF";
+        pdf.close();
+        // An atomic link never replaces another viewer's concurrently published PDF.
+        for (int i = 1; i <= 10000; ++i) {
+            const auto suffix = i == 1 ? QString() : QStringLiteral("-%1").arg(i);
+            const auto name = stem_ + suffix + ".pdf";
+            std::error_code error;
+            std::filesystem::create_hard_link(pdf.fileName().toStdString(), name.toStdString(), error);
+            if (!error) return "Сохранён " + name;
+            if (error != std::errc::file_exists) return "Не удалось записать PDF в protocols";
+        }
+        return "Все имена протокола заняты";
+    }
+
+    void complete(const QString& message) {
+        timer_.stop();
+        work_.reset();
+        emit finished(message);
+    }
+
+    QString stem_;
+    std::unique_ptr<QTemporaryDir> work_;
+    QProcess process_;
+    QTimer timer_;
+};
 
 namespace {
 
@@ -100,8 +210,9 @@ public:
     // same QML methods as the journal and compare buttons.
     bool checkSamples() {
         const auto records = window_.property("records");
-        if (!records.isArray() || records.property("length").toInt() != 8) return false;
-        for (int i = 0; i < 8; ++i) {
+        const auto count = records.property("length").toInt();
+        if (!records.isArray() || (count != 8 && count != 10)) return false;
+        for (int i = 0; i < count; ++i) {
             auto select = window_.property("selectIndex");
             if (!select.isCallable() || select.callWithInstance(window_, {QJSValue(i)}).isError())
                 return false;
@@ -111,14 +222,16 @@ public:
                 return false;
             const int delta = window_.property("cursorDelta").toInt();
             if ((i == 0 && delta != 2340) || (i == 1 && delta != 7340) ||
-                (i == 4 && delta != 0))
+                (i == 4 && delta != 0) || (i == 8 && delta != 2400) ||
+                (i == 9 && delta != 6400))
                 return false;
         }
-        window_.property("selectIndex").callWithInstance(window_, {QJSValue(1)});
+        if (count == 8)
+            window_.property("selectIndex").callWithInstance(window_, {QJSValue(1)});
         auto compare = window_.property("compare");
         return compare.isCallable() && !compare.callWithInstance(window_).isError() &&
-               window_.property("reference").property("session_id").toInt() == 1 &&
-               window_.property("cursorDelta").toInt() == 5000;
+               window_.property("reference").property("session_id").toInt() == (count == 8 ? 1 : 9) &&
+               window_.property("cursorDelta").toInt() == (count == 8 ? 5000 : 4000);
     }
 
 private:
@@ -156,14 +269,18 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    const QCommandLineOption smoke("smoke-test", "Проверить G01–G08 и сохранить сравнение", "png");
+    const QCommandLineOption smoke("smoke-test", "Проверить примеры и сохранить сравнение", "png");
     parser.addOption(smoke);
+    const QCommandLineOption testPdf("check-pdf", "Проверить экспорт протокола при --smoke-test");
+    parser.addOption(testPdf);
     parser.addPositionalArgument("archive", "Корневой каталог архива измерений");
     parser.process(app);
     if (parser.positionalArguments().size() != 1) parser.showHelp(1);
 
     bool qmlWarning = false;
+    ProtocolExporter exporter;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("protocolExporter", &exporter);
     if (parser.isSet(smoke)) {
         QObject::connect(&engine, &QQmlEngine::warnings, &app,
                          [&](const QList<QQmlError>&) { qmlWarning = true; });
@@ -179,13 +296,23 @@ int main(int argc, char** argv) {
     window->show();
     if (parser.isSet(smoke)) {
         if (!feed.checkSamples()) {
-            qCritical("Expected a fresh G01-G08 archive and a 5000 us comparison");
+            qCritical("Expected a fresh demo archive and correct cursor positions");
             return 1;
         }
         QTimer::singleShot(350, &app, [&] {
             const bool rendered = captureComparison(window, parser.value(smoke));
             if (!rendered || qmlWarning) qCritical("Native viewer smoke test failed");
-            app.exit(rendered && !qmlWarning ? 0 : 1);
+            if (!rendered || qmlWarning || !parser.isSet(testPdf)) {
+                app.exit(rendered && !qmlWarning ? 0 : 1);
+                return;
+            }
+            QObject::connect(&exporter, &ProtocolExporter::finished, &app,
+                             [&](const QString& message) {
+                qInfo("%s", qPrintable(message));
+                app.exit(!qmlWarning && message.startsWith("Сохранён ") ? 0 : 1);
+            });
+            if (!QMetaObject::invokeMethod(window, "savePdf"))
+                app.exit(1);
         });
         return app.exec();
     }
@@ -196,3 +323,5 @@ int main(int argc, char** argv) {
     timer.start(600);
     return app.exec();
 }
+
+#include "main.moc"

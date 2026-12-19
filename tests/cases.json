@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "G01",
+      "title": "Первые замыкания по примеру СКБ ЭП",
+      "window_us": 320000,
+      "transfer": "complete",
+      "edges": [
+        [303680, "C", 1],
+        [305280, "B", 1],
+        [306020, "A", 1]
+      ],
+      "expected": {
+        "observation": "complete",
+        "poles": {
+          "A": {"status": "closed", "first_us": 306020, "bounce_us": 0},
+          "B": {"status": "closed", "first_us": 305280, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 303680, "bounce_us": 0}
+        },
+        "pairs_us": {"AB": 740, "BC": 1600, "AC": 2340},
+        "spread_us": 2340,
+        "own_us": 306020
+      }
+    },
+    {
+      "id": "G02",
+      "title": "Задержка полюса A на 5 мс и дребезг 0,8 мс",
+      "window_us": 320000,
+      "transfer": "complete",
+      "edges": [
+        [303680, "C", 1],
+        [305280, "B", 1],
+        [311020, "A", 1],
+        [311320, "A", 0],
+        [311820, "A", 1]
+      ],
+      "expected": {
+        "observation": "complete",
+        "poles": {
+          "A": {"status": "closed", "first_us": 311020, "bounce_us": 800},
+          "B": {"status": "closed", "first_us": 305280, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 303680, "bounce_us": 0}
+        },
+        "pairs_us": {"AB": 5740, "BC": 1600, "AC": 7340},
+        "spread_us": 7340,
+        "own_us": 311020
+      }
+    },
+    {
+      "id": "G03",
+      "title": "Окно записи завершилось за 20 мкс до замыкания A в G01",
+      "window_us": 306000,
+      "transfer": "complete",
+      "edges": [
+        [303680, "C", 1],
+        [305280, "B", 1]
+      ],
+      "expected": {
+        "observation": "not_observed",
+        "poles": {
+          "A": {"status": "not_observed", "first_us": null, "bounce_us": null},
+          "B": {"status": "closed", "first_us": 305280, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 303680, "bounce_us": 0}
+        },
+        "pairs_us": null,
+        "spread_us": null,
+        "own_us": null
+      }
+    },
+    {
+      "id": "G04",
+      "title": "Передача G01 оборвалась после данных B и до получения данных A",
+      "window_us": 320000,
+      "transfer": "interrupted",
+      "edges": [
+        [303680, "C", 1],
+        [305280, "B", 1]
+      ],
+      "expected": {
+        "observation": "unavailable",
+        "poles": null,
+        "pairs_us": null,
+        "spread_us": null,
+        "own_us": null
+      }
+    },
+    {
+      "id": "G05",
+      "title": "Все три полюса замкнулись в последний момент окна",
+      "window_us": 320000,
+      "transfer": "complete",
+      "edges": [
+        [320000, "A", 1],
+        [320000, "B", 1],
+        [320000, "C", 1]
+      ],
+      "expected": {
+        "observation": "complete",
+        "poles": {
+          "A": {"status": "closed", "first_us": 320000, "bounce_us": 0},
+          "B": {"status": "closed", "first_us": 320000, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 320000, "bounce_us": 0}
+        },
+        "pairs_us": {"AB": 0, "BC": 0, "AC": 0},
+        "spread_us": 0,
+        "own_us": 320000
+      }
+    },
+    {
+      "id": "G06",
+      "title": "Полюс A разомкнулся повторно и остался разомкнутым до конца окна",
+      "window_us": 320000,
+      "transfer": "complete",
+      "edges": [
+        [303680, "C", 1],
+        [305280, "B", 1],
+        [306020, "A", 1],
+        [306320, "A", 0]
+      ],
+      "expected": {
+        "observation": "unstable",
+        "poles": {
+          "A": {"status": "unstable", "first_us": null, "bounce_us": null},
+          "B": {"status": "closed", "first_us": 305280, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 303680, "bounce_us": 0}
+        },
+        "pairs_us": null,
+        "spread_us": null,
+        "own_us": null
+      }
+    },
+    {
+      "id": "G07",
+      "title": "Первое замыкание A совпадает с началом отсчёта",
+      "window_us": 1000,
+      "transfer": "complete",
+      "edges": [
+        [0, "A", 1],
+        [100, "B", 1],
+        [300, "C", 1]
+      ],
+      "expected": {
+        "observation": "complete",
+        "poles": {
+          "A": {"status": "closed", "first_us": 0, "bounce_us": 0},
+          "B": {"status": "closed", "first_us": 100, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 300, "bounce_us": 0}
+        },
+        "pairs_us": {"AB": 100, "BC": 200, "AC": 300},
+        "spread_us": 300,
+        "own_us": 300
+      }
+    },
+    {
+      "id": "G08",
+      "title": "Два отскока A, время включения определяет полюс C",
+      "window_us": 320000,
+      "transfer": "complete",
+      "edges": [
+        [311800, "B", 1],
+        [312100, "A", 1],
+        [312150, "A", 0],
+        [312250, "A", 1],
+        [312350, "C", 1],
+        [312400, "A", 0],
+        [313000, "A", 1]
+      ],
+      "expected": {
+        "observation": "complete",
+        "poles": {
+          "A": {"status": "closed", "first_us": 312100, "bounce_us": 900},
+          "B": {"status": "closed", "first_us": 311800, "bounce_us": 0},
+          "C": {"status": "closed", "first_us": 312350, "bounce_us": 0}
+        },
+        "pairs_us": {"AB": 300, "BC": 550, "AC": 250},
+        "spread_us": 550,
+        "own_us": 312350
+      }
+    }
+  ]
+}

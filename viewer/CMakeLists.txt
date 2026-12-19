@@ -1,4 +1,4 @@
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick)
 
 add_executable(tripole-viewer main.cpp)
 set_target_properties(tripole-viewer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

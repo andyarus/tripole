@@ -1,0 +1,101 @@
+name: Tripole acceptance
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: tripole-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Linux · Qt Quick · AArch64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+      TRP_CI_RUN: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Qt, Boost and GNU cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev qemu-user \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-window \
+            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript fonts-dejavu-core
+      - name: Release and tests
+        run: TRIPOLE_VIEWER=ON sh scripts/ci.sh release
+      - name: Native viewer with a real TCP archive
+        run: |
+          python3 scripts/demo.py --bin build-ci-native/release/tripole --seed captures
+          timeout 30s build-ci-native/release/viewer/tripole-viewer --smoke-test native.png captures
+          test -s native.png
+      - name: AArch64 with QEMU
+        if: ${{ !cancelled() && hashFiles('build-ci-native/release/tripole') != '' }}
+        run: sh scripts/ci.sh arm
+      - name: Preserve native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-linux
+          retention-days: 21
+          path: |
+            build-ci-native/*/check.log
+            build-ci-native/release/junit.xml
+            build-ci-native/arm/arm.json
+            native.png
+
+  clang:
+    name: Clang · Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CC: clang
+      CXX: clang++
+      TRP_CI_RUN: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev
+          sh scripts/ci.sh release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clang
+          retention-days: 21
+          path: |
+            build-ci-clang/release/check.log
+            build-ci-clang/release/junit.xml
+
+  jenkins:
+    name: Jenkins · T13
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libboost-dev
+      - name: Test build, expected failures, recovery and archival
+        run: bash ci/jenkins/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jenkins-evidence
+          retention-days: 21
+          if-no-files-found: error
+          path: results/jenkins/

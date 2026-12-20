@@ -1,4 +1,18 @@
-# Три полюса · 0.3.0
+# Три полюса · 0.4.0
+
+[Видео MP4](https://github.com/andyarus/tripole/releases/download/v0.4.0/Tripole-0.4.mp4) · [Протокол испытаний](https://github.com/andyarus/tripole/releases/download/v0.4.0/Tripole-0.4-Acceptance.pdf) · [Сборки и прошивка](https://github.com/andyarus/tripole/releases/tag/v0.4.0) · [Запуск](firmware/README.md) · [CI](https://github.com/andyarus/tripole/actions/workflows/lab.yml)
+
+**Как отличить обрыв связи от зависания одной задачи?** Остановите фильтр на эмулируемом Cortex-M3. Измерения перестанут поступать, но по UART продолжат приходить отчёты FreeRTOS. Программный watchdog укажет на фильтр. После восстановления новый кадр можно сохранить в журнал и проверить на осциллограмме.
+
+![Остановка фильтра. Связь по UART сохранена, очередь заполнена, запись измерения заблокирована.](docs/images/firmware.png)
+
+- **Прошивка C11** · [пять задач FreeRTOS](firmware/docs/TASKS.md), статические ресурсы, программный таймер, уведомления, семафор и IRQ5. Сборка через arm-none-eabi-gcc и CMake для LM3S6965EVB.
+- **Тракт измерений** · синтетические события на микроконтроллере, фильтрация, общий [кодек](src/codec.c), [бинарный UART](firmware/docs/PROTOCOL.md), сервис C++, SQLite и Qt Quick. Исходные кадры четырёх сценариев совпадают с векторами версии 0.3.
+- **Отладка** · [GDB и QEMU](firmware/docs/DEBUG.md), [память](firmware/docs/MEMORY.md), [тесты отказов](firmware/docs/ACCEPTANCE.md) и отдельный пример [GNU ld OVERLAY](firmware/overlay/README.md).
+
+Испытания проведены в эмуляторе. [Ограничения и проверки на плате](firmware/README.md#что-останется-для-физической-платы). Все прежние режимы запускаются без QEMU.
+
+## Лаборатория · версия 0.3.0
 
 [Видео](https://github.com/andyarus/tripole/releases/download/v0.3.0/Tripole-0.3.mp4) · [Протокол PDF](https://github.com/andyarus/tripole/releases/download/v0.3.0/Tripole-0.3-Protocol.pdf) · [Сборки](https://github.com/andyarus/tripole/releases/tag/v0.3.0) · [Как запустить](lab/README.md) · [Приёмка](docs/lab/ACCEPTANCE.md) · [CI](https://github.com/andyarus/tripole/actions/workflows/lab.yml)
 
@@ -9,7 +23,7 @@
 ## Испытательная лаборатория
 
 - **Qt Quick и C++17.** Реестр по заводским номерам, отдельные планы испытаний, журнал по датам. Два курсора, масштаб и совмещение осциллограмм. Двухстраничный PDF формируется в клиенте через QPdfWriter.
-- **Сервис C++ и SQLite.** [12 операций HTTP API](lab/openapi.json), проверка исходного кадра ядром C11/C++14, [перенос архива в JSON и CSV](lab/EXCHANGE.md). При ошибке импорта откатывается вся транзакция.
+- **Сервис C++ и SQLite.** [HTTP API](lab/openapi.json), проверка исходного кадра ядром C11/C++14, [перенос архива в JSON и CSV](lab/EXCHANGE.md). При ошибке импорта откатывается вся транзакция.
 - **[Modbus TCP](lab/DEVICE.md).** Локальный имитатор и чтение регистров функцией 03. После потери связи клиент повторяет запрос один раз. Без подтверждённого кадра в журнале не появится новый замер.
 - **[Модель тока](lab/WAVE.md).** Сервис вычисляет миллион отсчётов на сценарий и передаёт минимум и максимум по каждому столбцу. Длительности и допуски вычисляются только по контактным событиям.
 

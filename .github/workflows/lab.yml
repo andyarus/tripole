@@ -38,6 +38,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ninja-build qt6-base-dev qt6-declarative-dev \
+            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch \
             libqt6sql6-sqlite qt6-qpa-plugins fonts-dejavu-core qml6-module-qtqml qml6-module-qtqml-models \
             qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window
@@ -76,6 +77,46 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check pypdf==6.21.4
           python lab/tests/read_pdf.py bundle/checks
+      - name: Cortex-M3 · FreeRTOS · ELF, BIN, link map and memory budgets
+        if: runner.os == 'Linux'
+        run: |
+          mkdir fw-results
+          cmake -S firmware -B fw -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build fw --parallel 2
+          python firmware/tests/analyze.py fw > fw-results/analysis.json
+          if python firmware/tests/check_memory.py fw --ram-limit 1024; then exit 1; fi
+          if python firmware/tests/check_memory.py fw --flash-limit 1024; then exit 1; fi
+          python firmware/tests/check_memory.py fw
+      - name: QEMU · IRQ5, scheduler, faults, recovery, overlay
+        if: runner.os == 'Linux'
+        run: |
+          python firmware/tests/overlay.py fw/overlay.elf > fw-results/overlay.json
+          python firmware/tests/debug.py fw/tripole-fw.elf --out fw-results/gdb.txt
+          python firmware/tests/rig.py fw/tripole-fw.elf --out fw-results/faults.json
+          python firmware/tests/rig.py fw/tripole-fw.bin --out fw-results/bin.json
+      - name: QEMU · UART to SQLite, packaged Qt client and PDF
+        if: runner.os == 'Linux'
+        run: |
+          tar -xzf bundle/Tripole-Lab-linux-x64.tar.gz -C fw-results
+          python firmware/tests/archive.py fw-results/Tripole-Lab-linux-x64/build/lab/tripole-labd fw/tripole-fw.elf
+          python firmware/tests/ui.py fw-results/Tripole-Lab-linux-x64 fw/tripole-fw.elf fw-results/qt
+      - name: QEMU · 60 seconds of continuous acquisition
+        if: runner.os == 'Linux'
+        run: python firmware/tests/rig.py fw/tripole-fw.elf --soak 60 --out fw-results/soak.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && runner.os == 'Linux'
+        with:
+          name: tripole-firmware
+          path: |
+            fw/*.elf
+            fw/*.bin
+            fw/*.map
+            fw/FreeRTOS-LICENSE.md
+            fw/memory.json
+            fw-results/*.json
+            fw-results/*.txt
+            fw-results/qt/
+          retention-days: 21
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tripole-lab-${{ matrix.os }}-x64

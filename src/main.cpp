@@ -4,6 +4,12 @@
 #include "tripole/service.hpp"
 #endif
 
+#ifdef _WIN32
+#include <cstdio>
+#include <cwchar>
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <csignal>
 #include <fstream>
 #include <iostream>
@@ -15,7 +21,7 @@ using tripole::Report;
 
 // Read at most one validated frame and one extra byte. Never allocate
 // according to a length from an unchecked header or to an entire file.
-Report replay(const char* name) {
+template <typename Path> Report replay(const Path* name) {
     std::ifstream in(name, std::ios::binary);
     if (!in) return tripole::io_error();
     Bytes data(TRP_HEADER_SIZE);
@@ -55,14 +61,23 @@ int number(const std::string& s, int limit) {
 }
 #endif
 }
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    const bool isReplay = argc == 3 && std::wcscmp(argv[1], L"replay") == 0;
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 4;
+#else
 int main(int argc, char** argv) {
+    const bool isReplay = argc == 3 && std::string(argv[1]) == "replay";
+#ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);
+#endif
+#endif
     try {
-        if (argc==3 && std::string(argv[1])=="replay") {
+        if (isReplay) {
             const auto result=replay(argv[2]);
             std::cout << result.json << std::endl;
             if (!std::cout) return 4;
-            if (result.exit_code) std::cerr << "Cannot use measurement: " << argv[2] << '\n';
+            if (result.exit_code) std::cerr << "Cannot use measurement" << '\n';
             return result.exit_code;
         }
 #ifdef TRIPOLE_SERVICE
@@ -81,7 +96,11 @@ int main(int argc, char** argv) {
             return tripole::serve(static_cast<std::uint16_t>(port),archive,timeout);
         }
 #endif
+#ifdef _WIN32
+        if (argc == 2 && std::wcscmp(argv[1], L"--help") == 0) { usage(); return 0; }
+#else
         if (argc==2 && std::string(argv[1])=="--help") { usage(); return 0; }
+#endif
         return usage();
     } catch (const std::exception& ex) {
         std::cerr << "tripole: " << ex.what() << '\n';

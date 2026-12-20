@@ -454,6 +454,11 @@ void writeProtocol(const QString& filename, const QJsonObject& run,
 
     if (!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         throw Error{500, "Для протокола требуется графическое приложение Qt"};
+    QFont font;
+    font.setFamilies({"Segoe UI", "Noto Sans", "DejaVu Sans"});
+    const QFontMetricsF metrics(font);
+    if (!metrics.inFont(QChar(0x0416)) || !metrics.inFont(QChar(0x044F)))
+        throw Error{500, "Для протокола нужен шрифт с кириллицей"};
     const QFileInfo destination(filename);
     require(!filename.trimmed().isEmpty() && !filename.contains(QChar::Null)
             && !destination.fileName().isEmpty(), "Укажите имя файла протокола");

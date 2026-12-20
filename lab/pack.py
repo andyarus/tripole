@@ -95,7 +95,7 @@ def assemble(build, folder):
 
 
 def verify(archive):
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+    env = dict(os.environ, QT_QPA_PLATFORM="windows" if WINDOWS else "offscreen", QT_QUICK_BACKEND="software",
                QT_QUICK_CONTROLS_STYLE="Basic", PYTHONUTF8="1")
     if WINDOWS:
         env["PATH"] = os.pathsep.join(entry for entry in env["PATH"].split(os.pathsep)

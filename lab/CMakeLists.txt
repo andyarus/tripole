@@ -28,7 +28,11 @@ if(BUILD_TESTING)
   add_test(NAME lab_store COMMAND lab_store_test "${PROJECT_SOURCE_DIR}/vectors")
   add_test(NAME lab_wave COMMAND lab_wave_test)
   add_test(NAME lab_protocol COMMAND lab_protocol_test)
-  set_tests_properties(lab_protocol PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(WIN32)
+    set_tests_properties(lab_protocol PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+  else()
+    set_tests_properties(lab_protocol PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
   foreach(test IN ITEMS device http smoke exchange)
     add_test(NAME lab_${test} COMMAND Python3::Interpreter
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}_test.py" $<TARGET_FILE:tripole-labd>

@@ -15,5 +15,6 @@ with tempfile.TemporaryDirectory() as root:
         if not shot.read_bytes().startswith(b"\x89PNG") or shot.stat().st_size < 10000:
             raise AssertionError(shot)
     pdf, = work.glob("*.pdf")
-    if not pdf.read_bytes().startswith(b"%PDF-") or pdf.stat().st_size < 5000:
+    data = pdf.read_bytes()
+    if not data.startswith(b"%PDF-") or b"/ToUnicode" not in data or len(data) < 5000:
         raise AssertionError(pdf)

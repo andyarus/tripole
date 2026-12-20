@@ -39,7 +39,7 @@ void checkPdf(const QString& file)
 {
     const auto data = read(file);
     check(data.startsWith("%PDF-") && data.trimmed().endsWith("%%EOF")
-          && data.contains("/Count 2"), "Expected a complete two-page PDF");
+          && data.contains("/Count 2") && data.contains("/ToUnicode"), "Expected a complete two-page PDF");
 }
 
 void test()

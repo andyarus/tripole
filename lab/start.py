@@ -51,7 +51,9 @@ def main():
         if args.smoke:
             args.db = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "demo.sqlite"
             args.out = args.smoke
-            os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+            # The Windows offscreen plugin can substitute a box font for all glyphs.
+            platform = "windows" if os.name == "nt" else "offscreen"
+            os.environ.update(QT_QPA_PLATFORM=platform, QT_QUICK_BACKEND="software",
                               QT_SCALE_FACTOR="1", QT_QUICK_CONTROLS_STYLE="Basic")
             capture = ["--story", args.smoke]
         args.db.parent.mkdir(parents=True, exist_ok=True)

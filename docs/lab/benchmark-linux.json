@@ -1,0 +1,82 @@
+{
+  "service": {
+    "status": "ok",
+    "version": "0.3.0"
+  },
+  "post_runs": {
+    "requests": 1024,
+    "p50_ms": 1.092,
+    "p95_ms": 2.174,
+    "requests_per_s": 799.7
+  },
+  "summary": {
+    "seed": 8,
+    "total": 1032,
+    "created": 1024,
+    "created_by_scenario": {
+      "O01": 256,
+      "O02": 256,
+      "G01": 256,
+      "G02": 256
+    },
+    "exceeded_created": 512
+  },
+  "waves": {
+    "cold": {
+      "window_samples": 1000000,
+      "bins": 1000,
+      "requests": 4,
+      "p50_ms": 26.873,
+      "p95_ms": 35.331,
+      "requests_per_s": 33.7
+    },
+    "overview": {
+      "window_samples": 1000000,
+      "bins": 1000,
+      "requests": 100,
+      "p50_ms": 1.039,
+      "p95_ms": 2.87,
+      "requests_per_s": 781.3
+    },
+    "wide": {
+      "window_samples": 1000000,
+      "bins": 4096,
+      "requests": 100,
+      "p50_ms": 2.865,
+      "p95_ms": 5.072,
+      "requests_per_s": 274.7
+    },
+    "zoom": {
+      "window_samples": 32000,
+      "bins": 1000,
+      "requests": 100,
+      "p50_ms": 0.82,
+      "p95_ms": 1.473,
+      "requests_per_s": 1020.2
+    },
+    "samples": {
+      "window_samples": 1000,
+      "bins": 1000,
+      "requests": 100,
+      "p50_ms": 0.867,
+      "p95_ms": 3.038,
+      "requests_per_s": 818.5
+    }
+  },
+  "exchange": {
+    "json": {
+      "bytes": 392184,
+      "export_ms": 46.758,
+      "import_ms": 83.651,
+      "identical": true
+    },
+    "csv": {
+      "bytes": 209558,
+      "export_ms": 44.295,
+      "import_ms": 92.174,
+      "identical": true
+    }
+  },
+  "sqlite_integrity": "ok",
+  "restart": "ok"
+}

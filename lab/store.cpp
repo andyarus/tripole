@@ -142,7 +142,7 @@ bool validRun(const QJsonObject& run, const QJsonObject& plan)
     const auto source = run["source"];
     return date.isValid() && date.toUTC().toString(Qt::ISODateWithMs) == time &&
            (source == "demo" || source == "modbus" || source == "import") &&
-           references.contains(scenario) && operation(scenario) == plan["operation"];
+           references.contains(scenario) && operation(scenario) == plan["operation"].toString();
 }
 
 // The CSV projection of the same document has one record per entity, even for

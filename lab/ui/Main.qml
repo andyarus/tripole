@@ -24,7 +24,6 @@ ApplicationWindow {
     property var fullWave: null
     property real low: 0
     property real high: 80000
-    property int offset: 0
     property int total: 0
     property int zoomMode: 0
     property int seq: 0
@@ -75,22 +74,37 @@ ApplicationWindow {
     function selectAsset(index) {
         if (busy || index < 0 || index >= assets.length) return
         asset = assets[index]; assetBox.currentIndex = index
-        history = []; total = 0; offset = 0; run = null
+        history = []; total = 0; run = null
         page(0)
     }
-    function page(skip) {
+    function older(rows,item) {
+        return rows.filter(h => h.plan.operation === item.plan.operation &&
+            (h.measured_at < item.measured_at || (h.measured_at === item.measured_at && h.id < item.id)))
+    }
+    function page(skip,created) {
         request("runs?limit=100&asset_id="+asset.id+"&offset="+skip, data => {
-            history = data.items; total = data.total; offset = skip
-            if (history.length) selectRun(history[0])
-            else run = null
+            total = data.total
+            if (skip) {
+                history = history.concat(data.items)
+                comparisons = older(history,run)
+                if (prior) previousBox.currentIndex = comparisons.findIndex(h => h.id === prior.id)
+                return
+            }
+            history = data.items
+            // The last insert need not be the first timestamp (e.g. an imported future date).
+            if (created || history.length) {
+                selectRun(created || history[0])
+                const idx = history.findIndex(h => h.id === run.id)
+                if (idx >= 0) logView.positionViewAtIndex(idx,ListView.Contain)
+                else notice = "Сохранён замер № "+run.id+". В журнале есть более поздние даты."
+            } else run = null
         })
     }
     function selectRun(item) {
         if (busy) return
-        let idx = history.findIndex(h => h.id === item.id)
         run = item; prior = null; overlay = null; wave = null; fullWave = null
         selectedPlan = plans.findIndex(p => p.id === run.plan.id)
-        comparisons = history.slice(idx+1).filter(h => h.plan.operation === item.plan.operation)
+        comparisons = older(history,item)
         preset(0)
     }
     function compare(index) {
@@ -164,7 +178,7 @@ ApplicationWindow {
             const plan = plans[planBox.currentIndex]
             if (!plan) return
             const code = (plan.operation==="open" ? "O" : "G") + (scenarioBox.currentIndex===0 ? "01" : "02")
-            request("runs", r => { editor.close(); page(0) },
+            request("runs", r => { editor.close(); page(0,r) },
                     {asset_id:asset.id,plan_id:plan.id,scenario:code})
         }
     }
@@ -262,10 +276,10 @@ ApplicationWindow {
                     MouseArea { id: rowHit; anchors.fill: parent; hoverEnabled: true; onClicked: selectRun(entry.modelData) }
                 }
             }
-            RowLayout {
-                visible: total > 100
-                ActionButton { text: "Новее"; enabled: offset > 0; onClicked: page(offset-100) }
-                ActionButton { text: "Старее"; enabled: offset+100 < total; onClicked: page(offset+100) }
+            ActionButton {
+                visible: history.length < total; Layout.fillWidth: true
+                text: "Показать ещё   ·   "+history.length+" / "+total
+                onClicked: page(history.length)
             }
             ActionButton { text: "+  Добавить план"; Layout.fillWidth: true; onClicked: edit("plan") }
         }
@@ -506,7 +520,9 @@ ApplicationWindow {
             case 13: if (check(editor.visible)) submit(); break
             case 14: if (check(run && run.id===10 && run.exceeded && total===2)) compare(0); break
             case 15: if (check(prior && prior.id===9)) preset(1); break
-            case 16: if (check(wave && overlay && zoomMode===1)) bridge.finish(true); break
+            case 16: if (check(wave && overlay && zoomMode===1)) page(0,prior); break
+            // An imported timestamp can sort ahead of a just-created run.
+            case 17: if (check(run.id===9 && !run.exceeded && history[0].id===10)) bridge.finish(true); break
             }
         }
     }

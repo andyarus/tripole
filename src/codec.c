@@ -20,6 +20,12 @@ static uint32_t crc_update(uint32_t crc, const uint8_t *bytes, size_t size)
     return crc;
 }
 
+uint32_t trp_crc32(const uint8_t *head, size_t prefix,
+                   const uint8_t *body, size_t length)
+{
+    return ~crc_update(crc_update(UINT32_MAX, head, prefix), body, length);
+}
+
 trp_status trp_parse_header(const uint8_t *bytes, size_t size, trp_header *out)
 {
     if (!out) return TRP_ARGUMENT;
@@ -55,9 +61,8 @@ trp_status trp_check_frame(const uint8_t *bytes, size_t size, trp_header *out)
     if (size < out->frame_size) return TRP_TRUNCATED;
     if (size > out->frame_size) return TRP_TRAILING;
 
-    uint32_t crc = crc_update(UINT32_MAX, bytes, 20);
-    crc = crc_update(crc, bytes + TRP_HEADER_SIZE, size - TRP_HEADER_SIZE);
-    return ~crc == read_be32(bytes + 20) ? TRP_OK : TRP_BAD_CRC;
+    uint32_t crc = trp_crc32(bytes, 20, bytes + TRP_HEADER_SIZE, size - TRP_HEADER_SIZE);
+    return crc == read_be32(bytes + 20) ? TRP_OK : TRP_BAD_CRC;
 }
 
 trp_status trp_edge_at(const uint8_t *bytes, size_t size, size_t index, trp_edge *out)

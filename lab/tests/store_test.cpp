@@ -240,6 +240,92 @@ void execute(const QString& path, const QString& sql)
     QSqlDatabase::removeDatabase("fixture");
 }
 
+void firmwareArchive(const QString& path, const QString& vectors)
+{
+    // Construct the 0.3 schema without using the current initializer. Include
+    // gaps in ids and a genuine "import" entry unrelated to the firmware.
+    const auto data = frame(vectors, "O02");
+    {
+        auto legacy = QSqlDatabase::addDatabase("QSQLITE", "legacy");
+        legacy.setDatabaseName(path);
+        CHECK(legacy.open());
+        QSqlQuery q(legacy);
+        CHECK(q.exec("PRAGMA application_id=0x5452504c"));
+        CHECK(q.exec("PRAGMA user_version=1"));
+        CHECK(q.exec("CREATE TABLE assets("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id BETWEEN 1 AND 2147483647),"
+                     "name TEXT NOT NULL,serial TEXT NOT NULL UNIQUE,site TEXT NOT NULL)"));
+        CHECK(q.exec("CREATE TABLE plans("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id BETWEEN 1 AND 2147483647),"
+                     "name TEXT NOT NULL,operation TEXT NOT NULL CHECK(operation IN ('open','close')),"
+                     "spread_us INTEGER NOT NULL CHECK(spread_us BETWEEN 1 AND 1000000),"
+                     "bounce_us INTEGER NOT NULL CHECK(bounce_us BETWEEN 1 AND 1000000))"));
+        CHECK(q.exec("CREATE TABLE runs("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id BETWEEN 1 AND 2147483647),"
+                     "asset_id INTEGER NOT NULL REFERENCES assets(id),plan_id INTEGER NOT NULL REFERENCES plans(id),"
+                     "measured_at TEXT NOT NULL,scenario TEXT NOT NULL CHECK(scenario IN ('G01','G02','O01','O02')),"
+                     "source TEXT NOT NULL CHECK(source IN ('demo','modbus','import')),frame BLOB NOT NULL)"));
+        CHECK(q.exec("CREATE INDEX by_asset ON runs(asset_id,measured_at DESC,id DESC)"));
+        CHECK(q.exec("CREATE INDEX by_time ON runs(measured_at DESC,id DESC)"));
+        CHECK(q.exec("INSERT INTO assets VALUES(7,'ВВ','А-117','Север')"));
+        CHECK(q.exec("INSERT INTO plans VALUES(2,'Программа','open',5000,600)"));
+        CHECK(q.prepare("INSERT INTO runs VALUES(44,7,2,'2026-02-03T04:05:06.007Z','O02','import',?)"));
+        q.addBindValue(data);
+        CHECK(q.exec());
+    }
+    QSqlDatabase::removeDatabase("legacy");
+
+    const QJsonObject request{{"asset_id",7},{"plan_id",2},{"scenario","O02"}};
+    for (const auto& code : QStringList{"O01","O02","G01","G02"})
+        CHECK(lab::frameScenario(frame(vectors, code)) == code);
+    CHECK(lab::frameScenario(data.chopped(1)).isEmpty());
+    CHECK(lab::frameScenario(data + "x").isEmpty());
+    {
+        Store db(path, vectors, true);
+        CHECK(db.runs(0, 20, 0)["total"].toInt() == 1);
+        const auto prior = db.run(44);
+        CHECK(prior["source"] == "import" && prior["measured_at"] == "2026-02-03T04:05:06.007Z");
+        expect(400, [&] { db.record(request, data, "demo"); });
+        expect(503, [&] { db.record(request, data.chopped(1), "firmware"); });
+        const auto created = db.record(request, data, "firmware");
+        CHECK(created["id"].toInt() == 45 && created["source"] == "firmware");
+        CHECK(created["report"] == prior["report"] && created["exceeded"].toBool());
+        CHECK(db.record(request, data)["id"].toInt() == 46);
+    }
+    // A 0.3 reader can still query all measurements using the same columns.
+    {
+        auto legacy = QSqlDatabase::addDatabase("QSQLITE", "legacy");
+        legacy.setDatabaseName(path);
+        CHECK(legacy.open());
+        QSqlQuery q(legacy);
+        CHECK(q.exec("PRAGMA user_version") && q.next() && q.value(0).toInt() == 1);
+        CHECK(q.exec("SELECT id,source,frame FROM runs ORDER BY id"));
+        for (int id = 44; id <= 46; ++id) {
+            CHECK(q.next() && q.value(0).toInt() == id && q.value(2).toByteArray() == data);
+            CHECK(q.value(1).toString() == (id == 46 ? "modbus" : "import"));
+        }
+        CHECK(!q.next());
+    }
+    QSqlDatabase::removeDatabase("legacy");
+    {
+        Store db(path, vectors, true);
+        CHECK(db.run(44)["source"] == "import" && db.run(45)["source"] == "firmware");
+        CHECK(db.run(46)["source"] == "modbus");
+        for (const auto& format : QStringList{"json","csv"}) {
+            Store target(":memory:", vectors, false);
+            const auto encoded = db.dump(format);
+            auto damaged = encoded;
+            damaged.replace("modbus", "broken");
+            expect(400, [&] { target.importData(transfer(format, damaged)); });
+            CHECK(target.runs(0, 20, 0)["total"].toInt() == 0);
+            CHECK(target.importData(transfer(format, encoded))["imported"].toInt() == 3);
+            CHECK(target.dump(format) == encoded && target.run(45)["source"] == "firmware");
+        }
+    }
+    execute(path, "UPDATE runs SET source='modbus' WHERE id=45");
+    expect(500, [&] { Store db(path, vectors, false); });
+}
+
 void integrity(const QString& path, const QString& vectors)
 {
     execute(path, "UPDATE plans SET spread_us=2000.5 WHERE id=1");
@@ -283,6 +369,7 @@ int main(int argc, char** argv)
         roundTrip(vectors);
         changedFixture(vectors);
         lastId(vectors);
+        firmwareArchive(tmp.filePath("legacy.sqlite"), vectors);
         integrity(path, vectors);
         CHECK(QSqlDatabase::connectionNames() == connections);
         qInfo() << "SQLite, thresholds, import rollback, JSON/CSV and persistence OK";

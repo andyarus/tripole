@@ -141,7 +141,7 @@ bool validRun(const QJsonObject& run, const QJsonObject& plan)
     const auto date = QDateTime::fromString(time, Qt::ISODateWithMs);
     const auto source = run["source"];
     return date.isValid() && date.toUTC().toString(Qt::ISODateWithMs) == time &&
-           (source == "demo" || source == "modbus" || source == "import") &&
+           (source == "demo" || source == "modbus" || source == "import" || source == "firmware") &&
            references.contains(scenario) && operation(scenario) == plan["operation"].toString();
 }
 
@@ -346,6 +346,12 @@ void initialize(const QSqlDatabase& db)
         auto check = query(db, "PRAGMA foreign_key_check");
         require(!advance(check), "Нарушены связи записей архива", 500);
     }
+    // SQLite v1 restricts runs.source to the original three values. Add an
+    // optional relation so 0.3 still opens this file and keeps old identities.
+    query(db, "CREATE TABLE IF NOT EXISTS firmware_runs("
+              "run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE)");
+    require(!scalar(db, "SELECT EXISTS(SELECT 1 FROM firmware_runs f JOIN runs r ON r.id=f.run_id"
+                         " WHERE r.source<>'import')"), "Нарушена метка источника измерения", 500);
     tx.commit();
 }
 
@@ -404,20 +410,34 @@ QJsonObject insertPlan(const QSqlDatabase& db, QJsonObject plan, QVariant id = {
 
 int insertRun(const QSqlDatabase& db, const QJsonObject& run, const QByteArray& frame)
 {
+    const auto source = run["source"].toString();
+    const bool firmware = source == "firmware";
     const auto q = query(db, "INSERT INTO runs(id,asset_id,plan_id,measured_at,scenario,source,frame)"
                              " VALUES(?,?,?,?,?,?,?)",
                          {run["id"].toVariant(), run["asset_id"].toInt(), run["plan_id"].toInt(),
                           run["measured_at"].toString(), run["scenario"].toString(),
-                          run["source"].toString(), frame});
-    return q.lastInsertId().toInt();
+                          firmware ? QStringLiteral("import") : source, frame});
+    const int id = q.lastInsertId().toInt();
+    // The caller's transaction covers both statements, including bulk import.
+    if (firmware) query(db, "INSERT INTO firmware_runs(run_id) VALUES(?)", {id});
+    return id;
 }
 
 const QString joinedRuns =
-    "SELECT r.id,r.asset_id,r.plan_id,r.measured_at,r.scenario,r.source,r.frame,"
+    "SELECT r.id,r.asset_id,r.plan_id,r.measured_at,r.scenario,"
+    "CASE WHEN f.run_id IS NULL THEN r.source WHEN r.source='import' THEN 'firmware' END,r.frame,"
     "a.id,a.name,a.serial,a.site,p.id,p.name,p.operation,p.spread_us,p.bounce_us "
-    "FROM runs r LEFT JOIN assets a ON a.id=r.asset_id LEFT JOIN plans p ON p.id=r.plan_id ";
+    "FROM runs r LEFT JOIN firmware_runs f ON f.run_id=r.id "
+    "LEFT JOIN assets a ON a.id=r.asset_id LEFT JOIN plans p ON p.id=r.plan_id ";
 
 } // namespace
+
+QString frameScenario(const QByteArray& frame)
+{
+    for (auto it = references.cbegin(); it != references.cend(); ++it)
+        if (frame == it.value().frame) return it.key();
+    return {};
+}
 
 struct Store::Impl {
     const QString connection = QUuid::createUuid().toString();
@@ -563,8 +583,9 @@ QJsonObject Store::run(int id)
     return d->readRun(q);
 }
 
-QJsonObject Store::record(const QJsonObject& request, const QByteArray& frame)
+QJsonObject Store::record(const QJsonObject& request, const QByteArray& frame, const QString& source)
 {
+    require(source == "modbus" || source == "firmware", "Неизвестный канал измерения");
     require(request.size() == 3, "Укажите объект, план и сценарий");
     const int asset = positive(request["asset_id"]);
     const int plan = positive(request["plan_id"]);
@@ -575,10 +596,10 @@ QJsonObject Store::record(const QJsonObject& request, const QByteArray& frame)
     require(advance(q), "Объект или план не найден", 404);
     require(q.value(0).toString() == expected, "Сценарий не соответствует операции плана");
     q.finish();
-    require(references.value(scenario).frame == frame, "Кадр симулятора не соответствует сценарию", 503);
+    require(references.value(scenario).frame == frame, "Кадр устройства не соответствует сценарию", 503);
     requireFreeId(d->db, "runs");
     auto row = request;
-    row["source"] = "modbus";
+    row["source"] = source;
     row["measured_at"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto saved = run(insertRun(d->db, row, frame));
     tx.commit();

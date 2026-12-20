@@ -68,7 +68,7 @@ def exercise(port):
         finally:
             conn.close()
 
-    check(request("/health") == {"status": "ok", "version": "0.3.0"}, "health")
+    check(request("/health") == {"status": "ok", "version": "0.4.0"}, "health")
     assets = request("/assets")["items"]
     plans = request("/plans")["items"]
     check(assets[0]["serial"] == "ВВ-110-027" and plans[0]["operation"] == "open", "seed")

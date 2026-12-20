@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "title": "Три полюса · локальная лаборатория",
     "description": "Учебный стенд, только IPv4 127.0.0.1. Один запрос HTTP/1.1 на соединение. Допускается Origin null или без Origin. Нет CORS и авторизации. В POST обязательны Content-Length и application/json в UTF-8, не более 8 МиБ без сжатия. Входные числа записываются цифрами без знака, дробной части и экспоненты. Неизвестные и повторные поля и параметры запрещены."
   },
@@ -20,6 +20,69 @@
           "408": {"$ref": "#/components/responses/Timeout"},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "500": {"$ref": "#/components/responses/Internal"}
+        }
+      }
+    },
+    "/firmware": {
+      "get": {
+        "summary": "Прочитать состояние UART и последний отчёт FreeRTOS",
+        "description": "Доступно даже без QEMU. connected описывает сокет, live требует свежего отчёта. При live=false числовые поля прошивки равны null, строки и массивы прошивки пусты. Хост сохраняет счётчики и историю событий на время работы сервиса.",
+        "operationId": "firmware",
+        "responses": {
+          "200": {
+            "description": "Состояние приёмника и задач в момент опроса",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Firmware"}}}
+          },
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "408": {"$ref": "#/components/responses/Timeout"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "500": {"$ref": "#/components/responses/Internal"}
+        }
+      }
+    },
+    "/firmware/command": {
+      "post": {
+        "summary": "Передать однобайтовую команду эмулятору по UART",
+        "description": "Ответ удостоверяет постановку байта на отправку. Фактический результат проверяется в GET /firmware по полям commands, scenario, faults и счётчикам ошибок.",
+        "operationId": "firmwareCommand",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FirmwareCommand"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Команда поставлена на отправку",
+            "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["sent"], "properties": {"sent": {"const": true}}}}}
+          },
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "408": {"$ref": "#/components/responses/Timeout"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "500": {"$ref": "#/components/responses/Internal"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/firmware/save": {
+      "post": {
+        "summary": "Сохранить последний свежий пакет измерения UART",
+        "description": "Сценарий берётся из проверенного кадра. Операция плана должна ему соответствовать. При повторном сохранении того же пакета сервис возвращает 409. Без свежих данных или при активной аварии watchdog возвращается 503.",
+        "operationId": "firmwareSave",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FirmwareSave"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Измерение с источником firmware сохранено в SQLite",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Run"}}}
+          },
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "404": {"$ref": "#/components/responses/Missing"},
+          "408": {"$ref": "#/components/responses/Timeout"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "500": {"$ref": "#/components/responses/Internal"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
     },
@@ -240,7 +303,7 @@
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
       },
       "Conflict": {
-        "description": "Повтор идентификатора или заводского номера",
+        "description": "Повтор идентификатора, заводского номера или уже сохранённого пакета UART",
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
       },
       "TooLarge": {
@@ -252,7 +315,7 @@
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
       },
       "Unavailable": {
-        "description": "Симулятор отключён, ответ устройства не прошёл проверку или архив занят",
+        "description": "Канал недоступен, данные отсутствуют, устарели или не прошли проверку либо архив занят",
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
       }
     },
@@ -267,8 +330,122 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["status", "version"],
-        "properties": {"status": {"const": "ok"}, "version": {"const": "0.3.0"}}
+        "properties": {"status": {"const": "ok"}, "version": {"const": "0.4.0"}}
       },
+      "FirmwareCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command"],
+        "example": {"command": "2"},
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": ["1", "2", "3", "4", "c", "t", "b", "h", "r"],
+            "description": "1, 2, 3 и 4 выбирают O01, O02, G01 и G02. Команда c повреждает CRC следующего измерения, t обрывает пакет, b перегружает очередь, h останавливает фильтр, r возобновляет обработку."
+          }
+        }
+      },
+      "FirmwareSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["asset_id", "plan_id"],
+        "example": {"asset_id": 1, "plan_id": 1},
+        "properties": {
+          "asset_id": {"$ref": "#/components/schemas/Id"},
+          "plan_id": {"$ref": "#/components/schemas/Id"}
+        }
+      },
+      "UInt32": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+      "Task": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "priority", "stack_bytes", "free_min_bytes", "runs", "age_ms"],
+        "properties": {
+          "name": {"type": "string", "enum": ["acquire", "filter", "encode", "uart", "diagnostics"]},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 31},
+          "stack_bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
+          "free_min_bytes": {"type": "integer", "minimum": 0, "maximum": 65536, "description": "Минимум свободного стека за время работы задачи, байт."},
+          "runs": {"$ref": "#/components/schemas/UInt32"},
+          "age_ms": {"$ref": "#/components/schemas/UInt32", "description": "Возраст последней отметки прогресса по часам прошивки."}
+        }
+      },
+      "Queue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "depth", "capacity", "peak"],
+        "properties": {
+          "name": {"type": "string", "enum": ["raw", "filtered", "tx", "commands", "diagnostic"]},
+          "depth": {"type": "integer", "minimum": 0, "maximum": 65536},
+          "capacity": {"type": "integer", "minimum": 1, "maximum": 65536},
+          "peak": {"type": "integer", "minimum": 0, "maximum": 65536, "description": "Наибольшее наблюдаемое заполнение в элементах."}
+        }
+      },
+      "UartEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "kind", "message"],
+        "properties": {
+          "at": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$", "description": "Местное время компьютера."},
+          "kind": {"type": "string", "enum": ["info", "ok", "error"]},
+          "message": {"type": "string", "minLength": 1}
+        }
+      },
+      "Firmware": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled", "connected", "live", "seq", "diag_seq", "received", "rate_hz", "crc_errors", "lost", "diag_lost", "invalid", "duplicates", "reconnects", "can_save", "latest", "events",
+          "version", "scenario", "uptime_ms", "tick_hz", "flash_used", "ram_used", "flash_total", "ram_total", "dropped", "watchdogs", "faults", "noise", "rx_irqs", "bad_commands", "generated", "transmitted", "commands", "min_stack", "tasks", "queues"
+        ],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "connected": {"type": "boolean"},
+          "live": {"type": "boolean"},
+          "seq": {"$ref": "#/components/schemas/UInt32", "description": "Последний номер принятого измерения в текущем соединении, ноль до первого пакета."},
+          "diag_seq": {"$ref": "#/components/schemas/UInt32", "description": "Номер отдельного потока диагностики."},
+          "received": {"type": "integer", "minimum": 0},
+          "rate_hz": {"type": "number", "minimum": 0, "description": "Частота приёма измерений по монотонным часам компьютера."},
+          "crc_errors": {"type": "integer", "minimum": 0},
+          "lost": {"type": "integer", "minimum": 0, "description": "Число пропущенных номеров измерений."},
+          "diag_lost": {"type": "integer", "minimum": 0, "description": "Число пропущенных номеров диагностических отчётов."},
+          "invalid": {"type": "integer", "minimum": 0},
+          "duplicates": {"type": "integer", "minimum": 0},
+          "reconnects": {"type": "integer", "minimum": 0},
+          "can_save": {"type": "boolean"},
+          "latest": {"type": "string", "enum": ["", "O01", "O02", "G01", "G02"]},
+          "events": {"type": "array", "maxItems": 24, "items": {"$ref": "#/components/schemas/UartEvent"}, "description": "Сначала новые события."},
+          "version": {"type": "string", "enum": ["", "0.4.0"]},
+          "scenario": {"type": "string", "enum": ["", "O01", "O02", "G01", "G02"]},
+          "tasks": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/Task"}},
+          "queues": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/Queue"}},
+          "uptime_ms": {"$ref": "#/components/schemas/TelemetryWord"},
+          "tick_hz": {"$ref": "#/components/schemas/TelemetryWord"},
+          "flash_used": {"$ref": "#/components/schemas/TelemetryWord", "description": "Занятая Flash в байтах по карте компоновки."},
+          "ram_used": {"$ref": "#/components/schemas/TelemetryWord", "description": "Зарезервированная статическая RAM в байтах вместе с MSP."},
+          "flash_total": {"enum": [262144, null]},
+          "ram_total": {"enum": [65536, null]},
+          "dropped": {"$ref": "#/components/schemas/TelemetryWord"},
+          "watchdogs": {"$ref": "#/components/schemas/TelemetryWord"},
+          "faults": {"type": ["integer", "null"], "minimum": 0, "maximum": 31, "description": "Бит i обозначает отсутствие прогресса задачи с индексом i, начиная с нуля."},
+          "noise": {"$ref": "#/components/schemas/TelemetryWord"},
+          "rx_irqs": {"$ref": "#/components/schemas/TelemetryWord"},
+          "bad_commands": {"$ref": "#/components/schemas/TelemetryWord"},
+          "generated": {"$ref": "#/components/schemas/TelemetryWord"},
+          "transmitted": {"$ref": "#/components/schemas/TelemetryWord"},
+          "commands": {"$ref": "#/components/schemas/TelemetryWord"},
+          "min_stack": {"$ref": "#/components/schemas/TelemetryWord", "description": "Минимальный запас стека пяти прикладных задач в байтах."}
+        },
+        "if": {"properties": {"live": {"const": true}}},
+        "then": {"properties": {
+          "enabled": {"const": true}, "connected": {"const": true}, "version": {"const": "0.4.0"},
+          "scenario": {"$ref": "#/components/schemas/Scenario"}, "tasks": {"minItems": 5}, "queues": {"minItems": 5}
+        }},
+        "else": {"properties": {
+          "can_save": {"const": false}, "version": {"const": ""}, "scenario": {"const": ""},
+          "tasks": {"maxItems": 0}, "queues": {"maxItems": 0}
+        }}
+      },
+      "TelemetryWord": {"type": ["integer", "null"], "minimum": 0, "maximum": 4294967295},
       "Id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
       "Label": {
         "type": "string",
@@ -375,7 +552,7 @@
             "format": "date-time",
             "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
           },
-          "source": {"type": "string", "enum": ["demo", "modbus", "import"]},
+          "source": {"type": "string", "enum": ["demo", "modbus", "import", "firmware"]},
           "exceeded": {
             "type": "boolean",
             "description": "Разброс или дребезг любого полюса строго больше предела программы."
@@ -515,7 +692,7 @@
             "format": "date-time",
             "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
           },
-          "source": {"type": "string", "enum": ["demo", "modbus", "import"]},
+          "source": {"type": "string", "enum": ["demo", "modbus", "import", "firmware"]},
           "exceeded": {
             "type": "boolean",
             "description": "Разброс или дребезг любого полюса строго больше предела программы."

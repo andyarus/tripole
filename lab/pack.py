@@ -37,6 +37,11 @@ LINUX_HELP = """Ubuntu 24.04 x86_64. Установите зависимости
 
 HELP = """
 Демонстрация использует синтетические измерения и локальный имитатор Modbus TCP.
+Для диагностики FreeRTOS установите qemu-system-arm и распакуйте архив
+Tripole-0.4-Firmware.zip рядом с папкой приложения. Из папки приложения
+выполните (в Linux замените python на python3)
+    python lab/start.py --build build --firmware ../Tripole-0.4-Firmware/tripole-fw.elf
+
 Параметры запуска перечислены в lab/start.py --help. Форматы обмена описаны
 в lab/EXCHANGE.md, маршруты сервиса в lab/openapi.json.
 Исходный код проекта доступен на https://github.com/andyarus/tripole
@@ -69,7 +74,7 @@ def deploy_windows(folder):
                                         encoding="ascii")
     (folder / "Start.cmd").write_text(
         '@echo off\ncd /d "%~dp0"\nset "QT_QUICK_BACKEND=software"\nset "PYTHONUTF8=1"\n'
-        'set "QT_QUICK_CONTROLS_STYLE=Basic"\npython lab/start.py --build build\n'
+        'set "QT_QUICK_CONTROLS_STYLE=Basic"\npython lab/start.py --build build %*\n'
         'if errorlevel 1 pause\n', encoding="ascii")
 
 

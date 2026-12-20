@@ -53,6 +53,11 @@ typedef struct {
  * определяют операцию. До проверки всех полей frame_size равен нулю. */
 trp_status trp_parse_header(const uint8_t *bytes, size_t size, trp_header *out);
 
+/* CRC-32/ISO-HDLC двух последовательных областей без копирования.
+ * Для ненулевой длины указатель должен обозначать доступную область. */
+uint32_t trp_crc32(const uint8_t *head, size_t prefix,
+                   const uint8_t *body, size_t length);
+
 /* Проверка ровно одного кадра. При обрыве тела или ошибке CRC остаётся
  * доступен структурно корректный заголовок для диагностики. */
 trp_status trp_check_frame(const uint8_t *bytes, size_t size, trp_header *out);

@@ -49,8 +49,12 @@ def main():
         if number == 3:
             require(not cases and "No tests were found" in log, "unexpected no-tests result")
         else:
-            require(len(cases) == 10 and all(c.find("skipped") is None for c in cases),
-                    f"{case} did not run all 10 tests")
+            expected_tests = {"wire", "codec", "model", "examples", "vectors", "opening_vectors",
+                              "replay", "opening", "archive", "network", "serial"}
+            require(len(cases) == len(expected_tests)
+                    and {c.get("name") for c in cases} == expected_tests
+                    and all(c.find("skipped") is None for c in cases),
+                    f"{case} did not run all {len(expected_tests)} tests")
             # The opening suite also checks backward compatibility with G01.
             require(failed == (["examples", "network", "opening", "replay"] if number == 2 else []),
                     f"{case} failures {failed}")

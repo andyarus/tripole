@@ -75,7 +75,7 @@ Run checkedRun(const QJsonObject& run)
     require(r.date.isValid() && run["measured_at"] == r.date.toUTC().toString(Qt::ISODateWithMs),
             "Неверная дата измерения");
     r.source = run["source"].toString();
-    require(r.source == "demo" || r.source == "modbus" || r.source == "import",
+    require(r.source == "demo" || r.source == "modbus" || r.source == "import" || r.source == "firmware",
             "Неизвестный источник измерения");
     r.scenario = run["scenario"].toString();
     r.opening = r.scenario == "O01" || r.scenario == "O02";
@@ -227,7 +227,7 @@ struct Page {
         for (int i = 0; i < 3; ++i)
             rect(72 + i * 14, 78 - i * 9, 8, 18 + i * 9, teal);
         text(131, 79, "ТРИ ПОЛЮСА", 22, teal, true);
-        text(316, 79, "0.3", 19, muted);
+        text(316, 79, "0.4.0", 19, muted);
         text(1118, 79, "ДЕМОНСТРАЦИОННЫЕ ДАННЫЕ", 18, muted, true, Qt::AlignRight);
         line(72, 117, 1118, 117);
         line(72, 1552, 1118, 1552);
@@ -329,6 +329,7 @@ struct Page {
         text(1118, 180, r.timestamp(), 22, ink, false, Qt::AlignRight);
         text(72, 237, r.operation(), 26, teal, true);
         const QString source = r.source == "modbus" ? "Симулятор Modbus TCP" :
+                               r.source == "firmware" ? "FreeRTOS · QEMU · UART" :
                                r.source == "import" ? "Импорт" : "Учебный архив";
         text(1118, 237, r.scenario + "    /    " + source, 20, muted, false, Qt::AlignRight);
         field(289, "Выключатель", r.asset["name"].toString());
@@ -472,7 +473,7 @@ void writeProtocol(const QString& filename, const QJsonObject& run,
     {
         QPdfWriter pdf(&file);
         pdf.setTitle(QString("Три полюса · Протокол № %1").arg(current.id));
-        pdf.setCreator("Три полюса 0.3");
+        pdf.setCreator("Три полюса 0.4.0");
         pdf.setResolution(144);
         pdf.setPageSize(QPageSize(QPageSize::A4));
         pdf.setPageMargins(QMarginsF());

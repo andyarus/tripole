@@ -100,6 +100,7 @@ void test()
     reject(run, changed(prior, "asset", other), wave);
     reject(changed(run, "exceeded", false), {}, wave);
     reject(changed(run, "asset_id", 5), {}, wave);
+    reject(changed(run, "source", "unknown"), {}, wave);
     reject(changed(run, "measured_at", "2026-02-30T00:00:00.000Z"), {}, wave);
     const auto report = run["report"].toObject();
     reject(changed(run, "report", changed(report, "error", "bad_crc")), {}, wave);
@@ -130,7 +131,10 @@ void test()
     const QString third = temp.filePath("closing.pdf");
     lab::writeProtocol(third, closing, {}, changed(wave, "scenario", "G01"));
     checkPdf(third);
-    check(QDir(temp.path()).entryList(QDir::Files | QDir::Hidden).size() == 3, "Temporary file left");
+    const QString fourth = temp.filePath("firmware.pdf");
+    lab::writeProtocol(fourth, changed(run, "source", "firmware"), prior, wave);
+    checkPdf(fourth);
+    check(QDir(temp.path()).entryList(QDir::Files | QDir::Hidden).size() == 4, "Temporary file left");
 }
 } // namespace
 

@@ -15,7 +15,8 @@ trap cleanup EXIT
 mkdir -p "$tmp/home/init.groovy.d" "$tmp/input" "$out"
 rm -f "$out/summary.json"
 revision=$(git rev-parse --verify HEAD)
-git archive "$revision" -- CMakeLists.txt src include scripts tests vectors | tar -xC "$tmp/input"
+git archive "$revision" -- CMakeLists.txt src include scripts tests vectors \
+    firmware/app firmware/tests/wire_test.c | tar -xC "$tmp/input"
 cp ci/jenkins/t13.groovy "$tmp/home/init.groovy.d/t13.groovy"
 cp ci/jenkins/build.sh "$tmp/build.sh"
 cd "$tmp"

@@ -1,6 +1,7 @@
 // Small HTTP/1.1 endpoint for the local laboratory. One request per
 // connection. The simulator is a separate TCP peer, never a URL from a client.
 #include "api.h"
+#include "uart.h"
 #include "json.h"
 #include <QHostAddress>
 #include <QJsonArray>
@@ -248,7 +249,7 @@ QJsonObject lookup(const QJsonObject& collection, int id)
 }
 } // namespace
 
-HttpServer::HttpServer(Store& db, quint16 devicePort) : db_(db), port_(devicePort)
+HttpServer::HttpServer(Store& db, quint16 devicePort, Uart& uart) : uart_(uart), db_(db), port_(devicePort)
 {
     connect(this, &QTcpServer::newConnection, this, [this] {
         while (auto* socket = nextPendingConnection()) {
@@ -277,6 +278,8 @@ Reply HttpServer::route(const QByteArray& method, const QUrl& url, const QByteAr
         const auto obj = flatObject(body);
         if (route == "assets") return json(db_.addAsset(obj), 201);
         if (route == "plans") return json(db_.addPlan(obj), 201);
+        if (route == "firmware/command") return json(uart_.command(obj), 201);
+        if (route == "firmware/save") return json(uart_.save(db_, obj), 201);
         if (route == "import") return json(db_.importData(obj), 201);
         if (route == "runs") {
             const int assetId = obj.value("asset_id").toInt();
@@ -321,7 +324,8 @@ Reply HttpServer::route(const QByteArray& method, const QUrl& url, const QByteAr
                 "text/csv; charset=utf-8" : "application/json; charset=utf-8"};
     } else {
         query.finish();
-        if (route == "health") return json({{"status","ok"}, {"version", "0.3.0"}});
+        if (route == "firmware") return json(uart_.status());
+        if (route == "health") return json({{"status","ok"}, {"version", "0.4.0"}});
         if (route == "assets") return json(db_.assets());
         if (route == "plans") return json(db_.plans());
     }

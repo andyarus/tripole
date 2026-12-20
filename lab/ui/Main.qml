@@ -36,6 +36,15 @@ ApplicationWindow {
     property string editorMode: ""
     property int selectedPlan: 0
     property int demoStep: 0
+    property bool diagnostics: false
+    function switchPage(showDevice) {
+        if (busy || device.actionPending || diagnostics === showDevice) return
+        if (showDevice) {
+            notice = ""; errorText = ""
+            device.selectAsset(asset)
+        }
+        diagnostics = showDevice
+    }
     function ms(us) { return (us/1000).toFixed(us%10 === 0 ? 2 : 3).replace(".",",") }
     function date(r) {
         let d = r.measured_at
@@ -49,7 +58,8 @@ ApplicationWindow {
     function request(path,done,post) {
         if (busy) return
         errorText = ""; notice = ""; callback = done
-        bridge.request(++seq,path,post ? JSON.stringify(post) : "")
+        seq = (seq % 99999) + 1
+        bridge.request(seq,path,post ? JSON.stringify(post) : "")
     }
     Connections {
         target: bridge
@@ -200,23 +210,71 @@ ApplicationWindow {
                 }
             }
             LabelText { height: 36; color: "white"; font.pixelSize: 22; font.bold: true; text: "Три полюса" }
-            Rectangle { y: 6; width: 1; height: 24; color: "#41596d" }
-            LabelText { height: 36; text: "Испытательная лаборатория"; color: "#c3d5e1"; font.pixelSize: 15 }
+            Rectangle { visible: win.width >= 1290; y: 6; width: 1; height: 24; color: "#41596d" }
+            LabelText { visible: win.width >= 1290; height: 36; text: "Испытательная лаборатория"; color: "#c3d5e1"; font.pixelSize: 15 }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 26
-            anchors.verticalCenter: parent.verticalCenter; spacing: 11
-            Rectangle { y: 12; width: 8; height: 8; radius: 4; color: online ? "#56ddb9" : "#eb996a" }
-            LabelText { height: 32; text: online ? "Сервис на связи" : "Нет связи"; color: "#e4f3f6"; font.pixelSize: 13 }
-            Rectangle {
-                color: "#24445b"; radius: 7; width: 211; height: 32
-                LabelText { anchors.centerIn: parent; text: "Modbus TCP   /   симулятор"; color: "#d5e8f5"; font.pixelSize: 13 }
+            height: parent.height; spacing: 21
+            Row {
+                height: parent.height
+                Repeater {
+                    model: ["Измерения", "Диагностика"]
+                    delegate: AbstractButton {
+                        id: tab
+                        required property string modelData
+                        required property int index
+                        property bool selected: win.diagnostics === (index === 1)
+                        width: 150; height: 68
+                        enabled: !win.busy && !device.actionPending
+                        text: modelData
+                        onClicked: win.switchPage(index === 1)
+                        contentItem: LabelText {
+                            text: tab.text; font.bold: true; horizontalAlignment: Text.AlignHCenter
+                            color: tab.selected ? "#d1fff2" : "#c3d5e1"
+                        }
+                        background: Rectangle {
+                            color: tab.selected || tab.hovered || tab.visualFocus ? "#1c4258" : "transparent"
+                            Rectangle {
+                                visible: tab.selected; color: "#59dcbc"; height: 3; width: parent.width
+                                anchors.bottom: parent.bottom
+                            }
+                        }
+                    }
+                }
             }
-            LabelText { height: 32; text: "v0.3.0"; color: "#acc4d7"; font.pixelSize: 13 }
+            Row {
+                spacing: 9; anchors.verticalCenter: parent.verticalCenter
+                Rectangle { y: 12; width: 8; height: 8; radius: 4; color: online ? "#56ddb9" : "#eb996a" }
+                LabelText { height: 32; text: online ? "Сервис на связи" : "Нет связи"; color: "#e4f3f6"; font.pixelSize: 13 }
+            }
+            LabelText { height: 68; text: "v0.4.0"; color: "#acc4d7"; font.pixelSize: 13 }
         }
+    }
+    DevicePanel {
+        id: device
+        visible: win.diagnostics
+        anchors.fill: parent
+        assets: win.assets
+        plans: win.plans
+        onConnectionChanged: available => win.online = available
+        onSaved: row => {
+            win.asset = row.asset
+            assetBox.currentIndex = win.assets.findIndex(a => a.id === row.asset_id)
+            win.history = []; win.total = 0; win.run = null
+            win.diagnostics = false
+            win.page(0, row)
+        }
+    }
+    DeviceCheck {
+        running: firmwareTest
+        film: firmwareVideo
+        panel: device
+        lab: win
     }
     Rectangle {
         id: rail
+        visible: !win.diagnostics
         width: win.width < 1250 ? 260 : 297
         anchors.top: parent.top; anchors.bottom: parent.bottom
         color: "white"; enabled: !busy
@@ -286,6 +344,7 @@ ApplicationWindow {
     }
     ColumnLayout {
         id: workspace
+        visible: !win.diagnostics
         anchors { left: rail.right; top: parent.top; bottom: parent.bottom; right: parent.right; margins: 23 }
         spacing: 16; enabled: !busy
         RowLayout {
@@ -297,9 +356,12 @@ ApplicationWindow {
                     font.bold: true; font.pixelSize: 24
                 }
                 LabelText {
-                    Layout.fillWidth: true; color: "#536d84"; font.pixelSize: 13
-                    text: run ? "Замер № "+run.id+"     /     "+date(run)+"    "+run.measured_at.slice(11,19)+" UTC     /     "+
-                        (run.source === "modbus" ? "Modbus TCP" : run.source === "demo" ? "Демоархив" : "Импорт")+
+                    readonly property bool compact: win.width < 1310
+                    readonly property string separator: compact ? "  /  " : "     /     "
+                    Layout.fillWidth: true; color: "#536d84"; font.pixelSize: compact ? 12 : 13
+                    text: run ? (compact ? "№ " : "Замер № ")+run.id+separator+date(run)+
+                        (compact ? " " : "    ")+run.measured_at.slice(11,19)+" UTC"+separator+
+                        (run.source === "modbus" ? "Modbus TCP" : run.source === "firmware" ? "FreeRTOS · UART" : run.source === "demo" ? "Демоархив" : "Импорт")+
                         "  ·  "+run.scenario : "Для этого объекта в журнале ещё нет записей"
                 }
             }
@@ -487,8 +549,8 @@ ApplicationWindow {
         }
     }
     Timer {
-        // Offscreen acceptance uses the same commands and REST responses as the controls.
-        running: automated; interval: 225; repeat: true
+        // GUI acceptance uses the same commands and REST responses as the controls.
+        running: automated && !firmwareTest; interval: 225; repeat: true
         onTriggered: {
             if (busy) return
             if (errorText) { console.error(errorText); bridge.finish(false); return }

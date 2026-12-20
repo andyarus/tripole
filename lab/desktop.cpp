@@ -70,6 +70,8 @@ int main(int argc, char** argv) {
     cli.addHelpOption();
     cli.addOptions({{"port", "Local HTTP port", "port", "8030"},
                     {"out", "Protocol directory", "path", "protocols"},
+                    {"firmware-test", "Verify the embedded dashboard in story mode"},
+                    {"film", "Capture live intermediate frames during firmware test"},
                     {"story", "Exercise a temporary demo and save screenshots", "path"}});
     cli.process(app);
     bool ok = false;
@@ -81,10 +83,12 @@ int main(int argc, char** argv) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("bridge", &bridge);
     engine.rootContext()->setContextProperty("automated", testing);
+    engine.rootContext()->setContextProperty("firmwareTest", testing && cli.isSet("firmware-test"));
+    engine.rootContext()->setContextProperty("firmwareVideo", testing && cli.isSet("film"));
     engine.load(QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + "/ui/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     bridge.window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-    if (testing) QTimer::singleShot(45000, &app, [] { QCoreApplication::exit(4); });
+    if (testing) QTimer::singleShot(60000, &app, [] { QCoreApplication::exit(4); });
     return app.exec();
 }
 
